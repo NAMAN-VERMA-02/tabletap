@@ -10,7 +10,7 @@
 - **Frontend:** React (Vite), React Router, Tailwind CSS, Recharts, Socket.io client
 - **Backend:** Node.js, Express, MongoDB + Mongoose, Socket.io, JWT (httpOnly cookies), Zod validation
 - **Security:** bcrypt, helmet, CORS, rate limiting, per-restaurant data scoping
-- **Testing:** Jest, Supertest, mongodb-memory-server (49 API and real-time tests) · **CI:** GitHub Actions
+- **Testing:** Jest, Supertest, mongodb-memory-server (51 API and real-time tests) · **CI:** GitHub Actions
 
 ## Features
 - **Auth and roles:** owner sign-up creates a restaurant; owner and staff roles; JWT in httpOnly cookies
