@@ -6,11 +6,20 @@
 >
 > The API runs on Render's free plan, so the first request after a quiet spell can take ~30–50 seconds while it wakes up.
 
+<table>
+<tr>
+<td width="27%"><img src="docs/screenshots/menu.jpg" alt="The diner's phone after scanning the QR code: dishes with photos, veg marks, prices and a cart bar"></td>
+<td><img src="docs/screenshots/kitchen.jpg" alt="Kitchen display with New, Preparing and Ready columns, a timer on every order and one-tap status buttons"></td>
+</tr>
+<tr><td align="center">Diner scans and orders</td><td align="center">Kitchen gets it live</td></tr>
+<tr><td colspan="2"><img src="docs/screenshots/dashboard.jpg" alt="Owner dashboard: revenue, orders, average order value, busiest hour, revenue per day and top dishes"></td></tr>
+</table>
+
 ## Tech stack
 - **Frontend:** React (Vite), React Router, Tailwind CSS, Recharts, Socket.io client
 - **Backend:** Node.js, Express, MongoDB + Mongoose, Socket.io, JWT (httpOnly cookies), Zod validation
 - **Security:** bcrypt, helmet, CORS, rate limiting, per-restaurant data scoping
-- **Testing:** Jest, Supertest, mongodb-memory-server (56 API, concurrency and real-time tests) · **CI:** GitHub Actions · **Ops:** pino JSON logs, graceful shutdown, Docker
+- **Testing:** Jest, Supertest, mongodb-memory-server (56 API, concurrency and real-time tests, plus 4 for the retry key) · **CI:** GitHub Actions · **Ops:** pino JSON logs, graceful shutdown, Docker
 
 ## Features
 - **Auth and roles:** owner sign-up creates a restaurant; owner and staff roles; JWT in httpOnly cookies
@@ -98,7 +107,7 @@ tabletap/
 - **Every query is scoped to the user's restaurant.** One restaurant can never read or change another's data, and tests cover this for every resource.
 - **Unguessable public links.** QR codes and tracking links use random tokens instead of database ids, and owners can regenerate a table's QR if a photo of it leaks.
 - **Analytics in the restaurant's timezone.** Days and hours are bucketed in local time, and empty days and hours are filled in so the charts have no gaps.
-- **Retries can't double-order.** Clients may send an `Idempotency-Key` header; a unique index makes one key create one order, even when identical requests arrive at the same moment. Status changes are atomic too. See [ARCHITECTURE.md](ARCHITECTURE.md), [TESTING.md](TESTING.md) and [BENCHMARKS.md](BENCHMARKS.md).
+- **Retries can't double-order.** If the reply to an order gets lost and the diner taps again, the page sends the same `Idempotency-Key`, and the server returns the first order. A unique index makes one key create one order, even when identical requests arrive at the same moment. Status changes are atomic too. See [ARCHITECTURE.md](ARCHITECTURE.md), [TESTING.md](TESTING.md) and [BENCHMARKS.md](BENCHMARKS.md).
 - **Code-split frontend.** Diners scanning a QR don't download the dashboard or chart code.
 
 - **Login works in every browser.** In production the frontend proxies `/api` to the server, so the auth cookie is first-party, and Safari doesn't block it. The live websocket connects straight to the API using a 5-minute socket token, since the frontend host can't proxy websockets.

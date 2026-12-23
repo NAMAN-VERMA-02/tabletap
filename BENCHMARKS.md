@@ -20,7 +20,7 @@ Machine: Intel Core i3-1215U (8 threads), 8 GB RAM, Node v24.13.0, Windows 11. M
 | Orders stored | 891 (16 more than responses: requests still in flight when the timer stopped) |
 
 ## Caveats
-- **This is slow and I have not found out why.** At 58 orders/s each request costs about 17 ms of service time. A first run with the load generator on the server's own event loop measured 55/s, so the generator is not the main cause. MongoDB sharing a laptop CPU is the likeliest cause, but that is a guess: nothing has been profiled.
+- **No single cause for the speed.** At 58 orders/s each request costs about 17 ms of service time. A CPU profile on 2026-12-23 (20 connections, 8 s, 78 orders/s, start-up included) shows no hot spot: Mongoose takes about 30% of the main thread, 15% is idle, and the rest is spread over Node, Express and BSON. MongoDB and the load generator share the same laptop CPU. It is far above what one restaurant needs, so it is left alone.
 - One run on one machine, so there is no variance across runs yet.
 - The per-IP order limiter (15 per 10 minutes) is off in this script (`NODE_ENV=test`); otherwise it would reject almost every request.
 - In-memory MongoDB means no network hop and no disk. A hosted database will be slower per request.
