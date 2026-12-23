@@ -144,4 +144,16 @@ async function seedDemo({ log = console.log } = {}) {
   log(`Log in with ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
 }
 
-module.exports = { seedDemo, DEMO_EMAIL, DEMO_PASSWORD };
+// The demo orders are dated relative to the day they were seeded, so an old demo shows
+// an empty dashboard. Seeds it again once it is over a day old. Does nothing in a
+// database that has no demo restaurant.
+async function refreshDemo(opts) {
+  const owner = await User.findOne({ email: DEMO_EMAIL });
+  if (!owner) return false;
+  const restaurant = await Restaurant.findById(owner.restaurant);
+  if (restaurant && Date.now() - restaurant.createdAt.getTime() < 86400000) return false;
+  await seedDemo(opts);
+  return true;
+}
+
+module.exports = { seedDemo, refreshDemo, DEMO_EMAIL, DEMO_PASSWORD };

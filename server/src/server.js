@@ -5,11 +5,15 @@ const logger = require('./config/logger');
 const connectDB = require('./config/db');
 const app = require('./app');
 const { initSocket, closeSocket } = require('./socket');
+const { refreshDemo } = require('../scripts/demoData');
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function start() {
   await connectDB(env.mongoUri);
+  // shortcut: only checked at startup. The free Render plan restarts the API after every quiet spell;
+  // use a daily job if it ever runs without restarts.
+  await refreshDemo({ log: (msg) => logger.info(msg) }).catch((err) => logger.error({ err }, 'could not refresh the demo'));
   const server = http.createServer(app);
   initSocket(server); // real-time kitchen display + diner order updates
   server.listen(env.port, () => logger.info({ port: env.port }, 'API listening'));
