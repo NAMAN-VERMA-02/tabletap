@@ -122,6 +122,10 @@ MongoDB Atlas (database) + Render (API) + Vercel (frontend), all on free tiers.
 
 The free Render plan sleeps after 15 minutes idle, so the first request after a break takes about 30–50 seconds.
 
+## Contributing
+
+New here? Start with a [good first issue](https://github.com/NAMAN-VERMA-02/tabletap/labels/good%20first%20issue). [CONTRIBUTING.md](CONTRIBUTING.md) has the setup.
+
 ## License
 
 [MIT](LICENSE)
