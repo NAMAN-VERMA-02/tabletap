@@ -109,3 +109,7 @@ MongoDB Atlas (database) + Render (API) + Vercel (frontend), all on free tiers.
 4. **Demo data:** run `npm run seed` in `server/` once, with `MONGO_URI` pointing at Atlas.
 
 The free Render plan sleeps after 15 minutes idle, so the first request after a break takes about 30–50 seconds.
+
+## License
+
+[MIT](LICENSE)
