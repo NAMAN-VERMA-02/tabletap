@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api, { errorMessage } from '../lib/api';
 import { formatMoney } from '../lib/format';
+import { attemptKey, finishAttempt } from '../lib/orderAttempt';
 import { readJSON, writeJSON } from '../lib/storage';
 import useCart from '../hooks/useCart';
 import Modal from '../components/Modal';
@@ -53,21 +54,30 @@ export default function TableMenu() {
   }, [data, search, vegOnly]);
 
   const placeOrder = async (extra) => {
+    const order = {
+      items: cart.lines.map(({ menuItem, qty, note }) => ({ menuItem, qty, ...(note.trim() && { note: note.trim() }) })),
+      ...(extra.customerName && { customerName: extra.customerName }),
+      ...(extra.note && { note: extra.note }),
+    };
     try {
-      const { data: res } = await api.post(`/public/t/${qrToken}/orders`, {
-        items: cart.lines.map(({ menuItem, qty, note }) => ({ menuItem, qty, ...(note.trim() && { note: note.trim() }) })),
-        ...(extra.customerName && { customerName: extra.customerName }),
-        ...(extra.note && { note: extra.note }),
+      const { data: res } = await api.post(`/public/t/${qrToken}/orders`, order, {
+        headers: { 'Idempotency-Key': attemptKey(qrToken, order) },
       });
+      finishAttempt(qrToken);
       const token = res.order.trackingToken;
       writeJSON(`tabletap:orders:${qrToken}`, [token, ...pastOrders].slice(0, 10));
       cart.clear();
       setCartOpen(false);
       navigate(`/order/${token}`);
     } catch (err) {
-      toast.error(errorMessage(err), { duration: 5000 });
+      const status = err?.response?.status;
+      // No answer, or a proxy's error page: the kitchen may already have the order.
+      const unsure = !status || status >= 500;
+      toast.error(unsure ? "We couldn't confirm your order. Tap Place order again, it won't be sent twice." : errorMessage(err), {
+        duration: unsure ? 9000 : 5000,
+      });
       // A dish sold out or vanished while they were browsing: refresh the menu and cart.
-      if ([400, 409].includes(err?.response?.status)) await loadMenu();
+      if ([400, 409].includes(status)) await loadMenu();
     }
   };
 
