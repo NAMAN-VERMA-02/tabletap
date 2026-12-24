@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
+import { ToastDialogContext } from './AppToaster';
 
 export default function Modal({ open, title, onClose, children }) {
+  const setDialogs = useContext(ToastDialogContext);
   const dialogRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -8,11 +10,13 @@ export default function Modal({ open, title, onClose, children }) {
     if (!open) return undefined;
 
     dialog.showModal();
+    setDialogs?.((current) => [...current, dialog]);
 
     return () => {
+      setDialogs?.((current) => current.filter((entry) => entry !== dialog));
       if (dialog.open) dialog.close();
     };
-  }, [open]);
+  }, [open, setDialogs]);
 
   return (
     <dialog
