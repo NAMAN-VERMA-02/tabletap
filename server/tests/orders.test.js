@@ -1,3 +1,6 @@
+const mongoose = require('mongoose');
+const Order = require('../src/models/Order');
+const { localDayBoundary, ymdInTz } = require('../src/utils/time');
 const request = require('supertest');
 const { app, setupDB, ownerAgent, staffAgent } = require('./helpers');
 
@@ -20,6 +23,22 @@ async function kitchen(name = 'Spice Garden') {
 }
 
 describe('staff orders', () => {
+  it('lists a 1 AM Kolkata order on its local day only', async () => {
+    const { agent, placeOrder } = await kitchen();
+    const order = await placeOrder();
+    await Order.collection.updateOne({ _id: new mongoose.Types.ObjectId(order._id) },
+      { $set: { createdAt: new Date('2026-12-24T01:00:00+05:30') } });
+    const total = async date => (await agent.get('/api/v1/orders').query({ date }).expect(200)).body.total;
+    expect(await total('2026-12-23')).toBe(0);
+    expect(await total('2026-12-24')).toBe(1);
+  });
+
+  it('handles both clock changes in New York', () => {
+    const start = date => localDayBoundary(date, 'America/New_York');
+    expect(start('2026-03-09') - start('2026-03-08')).toBe(23 * 3600000);
+    expect(start('2026-11-02') - start('2026-11-01')).toBe(25 * 3600000);
+  });
+
   it('lists active orders oldest first and excludes finished ones', async () => {
     const { agent, placeOrder } = await kitchen();
     const first = await placeOrder(1);
@@ -83,8 +102,7 @@ describe('staff orders', () => {
     expect((await agent.get('/api/v1/orders?status=preparing')).body.total).toBe(1);
     expect((await agent.get('/api/v1/orders?status=received,preparing')).body.total).toBe(3);
 
-    const today = new Date();
-    const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const ymd = ymdInTz(new Date(), 'Asia/Kolkata');
     expect((await agent.get(`/api/v1/orders?date=${ymd}`)).body.total).toBe(3);
     expect((await agent.get('/api/v1/orders?date=2001-01-01')).body.total).toBe(0);
 
