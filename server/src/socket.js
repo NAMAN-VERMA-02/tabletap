@@ -1,5 +1,6 @@
 const { Server } = require('socket.io');
 const env = require('./config/env');
+const logger = require('./config/logger');
 const Order = require('./models/Order');
 const { userFromToken } = require('./middleware/auth');
 const { publicOrder } = require('./utils/orderView');
@@ -23,9 +24,10 @@ function initSocket(httpServer) {
   // Login is optional: diners connect anonymously. Staff are identified by a short-lived
   // socket token (production, cross-origin) or their session cookie (same origin, e.g. dev).
   io.use(async (socket, next) => {
-    const socketToken = socket.handshake.auth?.token;
-    const cookieToken = readCookie(socket.handshake.headers.cookie, 'token');
+    // Everything stays inside the try: an error in an async handler here ends the whole process.
     try {
+      const socketToken = socket.handshake.auth?.token;
+      const cookieToken = !socketToken && readCookie(socket.handshake.headers.cookie, 'token');
       if (socketToken) socket.data.user = await userFromToken(socketToken, 'socket');
       else if (cookieToken) socket.data.user = await userFromToken(cookieToken);
     } catch {
@@ -40,7 +42,12 @@ function initSocket(httpServer) {
 
     socket.on('order:subscribe', async (trackingToken, ack) => {
       const valid = typeof trackingToken === 'string' && /^[a-f0-9]{24}$/.test(trackingToken);
-      const exists = valid && (await Order.exists({ trackingToken }));
+      let exists = false;
+      try {
+        exists = valid && (await Order.exists({ trackingToken }));
+      } catch (err) {
+        logger.error({ err }, 'could not look up an order for a socket');
+      }
       if (exists) socket.join(orderRoom(trackingToken));
       if (typeof ack === 'function') ack({ ok: Boolean(exists) });
     });

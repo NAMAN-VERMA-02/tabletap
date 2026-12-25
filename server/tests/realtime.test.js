@@ -3,6 +3,7 @@ const request = require('supertest');
 const { io: connect } = require('socket.io-client');
 const { app, setupDB, ownerAgent } = require('./helpers');
 const { initSocket, closeSocket } = require('../src/socket');
+const Order = require('../src/models/Order');
 
 setupDB();
 
@@ -143,6 +144,33 @@ describe('real-time updates', () => {
     const quiet = noEvent(imposter, 'order:new');
     await order();
     await quiet;
+  });
+
+  it('survives a malformed session cookie and treats the visitor as anonymous', async () => {
+    const { cookie, order } = await setup();
+    const bad = await socket('token=%');
+    const quiet = noEvent(bad, 'order:new');
+    const kitchen = await socket(cookie); // the server still takes connections
+    const placed = nextEvent(kitchen, 'order:new');
+    await order();
+    await Promise.all([placed, quiet]);
+  });
+
+  it('lets staff in with a good socket token next to a malformed cookie', async () => {
+    const { agent, order } = await setup();
+    const { token } = (await agent.get('/api/v1/auth/socket-token')).body;
+    const kitchen = await socket('token=%', { token });
+    const placed = nextEvent(kitchen, 'order:new');
+    await order();
+    await placed;
+  });
+
+  it('answers a subscription when the database fails', async () => {
+    const s = await socket();
+    const lookup = jest.spyOn(Order, 'exists').mockRejectedValueOnce(new Error('database is away'));
+    const answer = await new Promise((resolve) => s.emit('order:subscribe', 'a'.repeat(24), resolve));
+    lookup.mockRestore();
+    expect(answer).toEqual({ ok: false });
   });
 
   it('refuses to subscribe to unknown or malformed tracking tokens', async () => {
