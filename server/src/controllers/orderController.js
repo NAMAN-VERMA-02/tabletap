@@ -1,3 +1,5 @@
+const Restaurant = require('../models/Restaurant');
+const { localDayBoundary, isValidTimeZone } = require('../utils/time');
 const Order = require('../models/Order');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
@@ -26,10 +28,17 @@ const listOrders = asyncHandler(async (req, res) => {
     filter.status = { $in: statuses };
   }
   if (req.query.date) {
-    const start = new Date(`${req.query.date}T00:00:00`);
-    if (Number.isNaN(start.getTime())) throw new ApiError(400, 'Invalid date, use YYYY-MM-DD');
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
+    const date = req.query.date;
+    const next = new Date(date + 'T00:00:00Z');
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(next.getTime()) || next.toISOString().slice(0, 10) !== date) {
+      throw new ApiError(400, 'Invalid date, use YYYY-MM-DD');
+    }
+    const restaurant = await Restaurant.findById(req.user.restaurant).select('timezone').lean();
+    const timezone = restaurant?.timezone && isValidTimeZone(restaurant.timezone) ? restaurant.timezone : 'UTC';
+    next.setUTCDate(next.getUTCDate() + 1);
+    const start = localDayBoundary(date, timezone);
+    const end = localDayBoundary(next.toISOString().slice(0, 10), timezone);
     filter.createdAt = { $gte: start, $lt: end };
   }
 

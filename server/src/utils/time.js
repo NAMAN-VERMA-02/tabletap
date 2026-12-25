@@ -34,4 +34,19 @@ function isValidTimeZone(timeZone) {
   }
 }
 
-module.exports = { ymdInTz, offsetInTz, startOfLocalDay, lastNDays, isValidTimeZone };
+// Find the first instant of the requested calendar day, including zones
+// that change offset at midnight. The upper bound also handles skipped days.
+function localDayBoundary(ymd, timeZone) {
+  const midnight = Date.parse(ymd + 'T00:00:00Z');
+  const dates = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  let lo = midnight - 86400000;
+  let hi = midnight + 86400000;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (dates.format(mid) < ymd) lo = mid + 1;
+    else hi = mid;
+  }
+  return new Date(lo);
+}
+
+module.exports = { localDayBoundary, ymdInTz, offsetInTz, startOfLocalDay, lastNDays, isValidTimeZone };
