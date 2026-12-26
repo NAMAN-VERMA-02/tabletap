@@ -1,7 +1,9 @@
 const http = require('http');
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 const { io: connect } = require('socket.io-client');
 const { app, setupDB, ownerAgent } = require('./helpers');
+const env = require('../src/config/env');
 const { initSocket, closeSocket } = require('../src/socket');
 const Order = require('../src/models/Order');
 
@@ -124,11 +126,28 @@ describe('real-time updates', () => {
   it('authenticates staff with a short-lived socket token (production, no cookie)', async () => {
     const { agent, order } = await setup();
     const { token } = (await agent.get('/api/v1/auth/socket-token')).body;
-    const kitchen = await socket(null, { token });
+    const kitchen = await socket(null, { staff: true, token });
 
     const got = nextEvent(kitchen, 'order:new');
     await order();
     expect((await got).items[0].name).toBe('Dosa');
+  });
+
+  it('rejects an unauthenticated kitchen socket while allowing diners', async () => {
+    await expect(socket(null, { staff: true })).rejects.toThrow('Staff authentication required');
+
+    const diner = await socket();
+    expect(diner.connected).toBe(true);
+  });
+
+  it('rejects expired staff credentials without falling back to a diner connection', async () => {
+    const { cookie } = await setup();
+    const { id } = jwt.verify(cookie.split('=')[1], env.jwtSecret);
+    const expired = jwt.sign({ id }, env.jwtSecret, { expiresIn: -1 });
+    const token = jwt.sign({ id, purpose: 'socket' }, env.jwtSecret, { expiresIn: -1 });
+    await expect(socket(`token=${expired}`, { staff: true })).rejects.toThrow('Staff authentication required');
+    await expect(socket(null, { staff: true, token })).rejects.toThrow('Staff authentication required');
+    expect((await socket(cookie, { staff: true })).connected).toBe(true);
   });
 
   it('keeps socket tokens and session tokens apart', async () => {
@@ -159,7 +178,7 @@ describe('real-time updates', () => {
   it('lets staff in with a good socket token next to a malformed cookie', async () => {
     const { agent, order } = await setup();
     const { token } = (await agent.get('/api/v1/auth/socket-token')).body;
-    const kitchen = await socket('token=%', { token });
+    const kitchen = await socket('token=%', { staff: true, token });
     const placed = nextEvent(kitchen, 'order:new');
     await order();
     await placed;
