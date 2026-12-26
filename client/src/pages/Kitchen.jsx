@@ -28,19 +28,32 @@ export default function Kitchen() {
   const [sound, setSound] = useState(() => readJSON('tabletap:kitchenSound', false));
   const soundRef = useRef(sound);
   soundRef.current = sound;
-  const orderVersion = useRef(0);
+  const pendingChanges = useRef(null);
+
+  const changeOrders = useCallback((update) => {
+    pendingChanges.current?.push(update);
+    setOrders(update);
+  }, []);
 
   const loadActive = useCallback(async () => {
-    const version = ++orderVersion.current;
+    const changes = [];
+    pendingChanges.current = changes;
     try {
       const { data } = await api.get('/orders/active');
-      // An older poll must not undo a more recent push or kitchen action.
-      if (version === orderVersion.current) setOrders(data.orders);
+      // Only the latest request owns the board. Replay pushes and kitchen
+      // actions over its snapshot so we also keep orders missed offline.
+      if (pendingChanges.current === changes) {
+        setOrders(changes.reduce((orders, update) => update(orders), data.orders));
+      }
     } catch (err) {
+      if (pendingChanges.current !== changes) return;
       if (err.response?.status === 401) refresh();
       else toast.error(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (pendingChanges.current === changes) {
+        pendingChanges.current = null;
+        setLoading(false);
+      }
     }
   }, [refresh]);
 
@@ -69,8 +82,7 @@ export default function Kitchen() {
     socket.once('connect_error', loadActive);
 
     socket.on('order:new', (order) => {
-      orderVersion.current++;
-      setOrders((prev) => (prev.some((o) => o._id === order._id) ? prev : [...prev, order]));
+      changeOrders((prev) => (prev.some((o) => o._id === order._id) ? prev : [...prev, order]));
       setFreshIds((prev) => new Set(prev).add(order._id));
       setTimeout(() => setFreshIds((prev) => {
         const next = new Set(prev);
@@ -83,8 +95,7 @@ export default function Kitchen() {
 
     // Another screen (or the owner) moved an order.
     socket.on('order:updated', (order) => {
-      orderVersion.current++;
-      setOrders((prev) =>
+      changeOrders((prev) =>
         ACTIVE.includes(order.status)
           ? prev.map((o) => (o._id === order._id ? order : o))
           : prev.filter((o) => o._id !== order._id)
@@ -95,10 +106,11 @@ export default function Kitchen() {
     return () => {
       clearTimeout(retry);
       clearInterval(poll);
+      pendingChanges.current = null;
       socket.off();
       socket.disconnect();
     };
-  }, [loadActive, refresh]);
+  }, [changeOrders, loadActive, refresh]);
 
   // Keep the "x minutes ago" timers fresh.
   useEffect(() => {
@@ -110,8 +122,7 @@ export default function Kitchen() {
     setBusyId(order._id);
     try {
       const { data } = await api.patch(`/orders/${order._id}/status`, { status });
-      orderVersion.current++;
-      setOrders((prev) =>
+      changeOrders((prev) =>
         ACTIVE.includes(status) ? prev.map((o) => (o._id === order._id ? data.order : o)) : prev.filter((o) => o._id !== order._id)
       );
     } catch (err) {
