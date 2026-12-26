@@ -14,10 +14,11 @@ const COLUMNS = [
   { status: 'ready', title: 'Ready to serve', accent: 'bg-green-600' },
 ];
 const ACTIVE = COLUMNS.map((c) => c.status);
+const POLL_MS = 30000;
 
 // Full-screen kitchen display, meant for a tablet or TV on the kitchen wall.
 export default function Kitchen() {
-  const { user, restaurant } = useAuth();
+  const { user, restaurant, refresh } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -27,30 +28,61 @@ export default function Kitchen() {
   const [sound, setSound] = useState(() => readJSON('tabletap:kitchenSound', false));
   const soundRef = useRef(sound);
   soundRef.current = sound;
+  const pendingChanges = useRef(null);
 
-  const loadActive = useCallback(async () => {
-    try {
-      const { data } = await api.get('/orders/active');
-      setOrders(data.orders);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
+  const changeOrders = useCallback((update) => {
+    pendingChanges.current?.push(update);
+    setOrders(update);
   }, []);
 
+  const loadActive = useCallback(async () => {
+    const changes = [];
+    pendingChanges.current = changes;
+    try {
+      const { data } = await api.get('/orders/active');
+      // Only the latest request owns the board. Replay pushes and kitchen
+      // actions over its snapshot so we also keep orders missed offline.
+      if (pendingChanges.current === changes) {
+        setOrders(changes.reduce((orders, update) => update(orders), data.orders));
+      }
+    } catch (err) {
+      if (pendingChanges.current !== changes) return;
+      if (err.response?.status === 401) refresh();
+      else toast.error(errorMessage(err));
+    } finally {
+      if (pendingChanges.current === changes) {
+        pendingChanges.current = null;
+        setLoading(false);
+      }
+    }
+  }, [refresh]);
+
   useEffect(() => {
-    const socket = connectSocket({ staff: true });
+    const socket = connectSocket({ staff: true, onUnauthorized: refresh });
+    let retry;
+    let delay = 1000;
+    const offline = () => {
+      setConnected(false);
+      // Socket.IO retries transport failures itself, but not a refused handshake.
+      if (socket.active) return;
+      clearTimeout(retry);
+      retry = setTimeout(() => socket.connect(), delay);
+      delay = Math.min(delay * 2, POLL_MS);
+    };
 
     // Refetch on every (re)connect so nothing is missed while offline.
     socket.on('connect', () => {
+      clearTimeout(retry);
+      delay = 1000;
       setConnected(true);
       loadActive();
     });
-    socket.on('disconnect', () => setConnected(false));
+    socket.on('disconnect', offline);
+    socket.on('connect_error', offline);
+    socket.once('connect_error', loadActive);
 
     socket.on('order:new', (order) => {
-      setOrders((prev) => (prev.some((o) => o._id === order._id) ? prev : [...prev, order]));
+      changeOrders((prev) => (prev.some((o) => o._id === order._id) ? prev : [...prev, order]));
       setFreshIds((prev) => new Set(prev).add(order._id));
       setTimeout(() => setFreshIds((prev) => {
         const next = new Set(prev);
@@ -63,15 +95,22 @@ export default function Kitchen() {
 
     // Another screen (or the owner) moved an order.
     socket.on('order:updated', (order) => {
-      setOrders((prev) =>
+      changeOrders((prev) =>
         ACTIVE.includes(order.status)
           ? prev.map((o) => (o._id === order._id ? order : o))
           : prev.filter((o) => o._id !== order._id)
       );
     });
 
-    return () => socket.disconnect();
-  }, [loadActive]);
+    const poll = setInterval(loadActive, POLL_MS);
+    return () => {
+      clearTimeout(retry);
+      clearInterval(poll);
+      pendingChanges.current = null;
+      socket.off();
+      socket.disconnect();
+    };
+  }, [changeOrders, loadActive, refresh]);
 
   // Keep the "x minutes ago" timers fresh.
   useEffect(() => {
@@ -83,7 +122,7 @@ export default function Kitchen() {
     setBusyId(order._id);
     try {
       const { data } = await api.patch(`/orders/${order._id}/status`, { status });
-      setOrders((prev) =>
+      changeOrders((prev) =>
         ACTIVE.includes(status) ? prev.map((o) => (o._id === order._id ? data.order : o)) : prev.filter((o) => o._id !== order._id)
       );
     } catch (err) {
