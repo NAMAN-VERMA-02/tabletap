@@ -25,6 +25,7 @@ function initSocket(httpServer) {
   // socket token (production, cross-origin) or their session cookie (same origin, e.g. dev).
   io.use(async (socket, next) => {
     // Everything stays inside the try: an error in an async handler here ends the whole process.
+    const isStaffSocket = socket.handshake.auth?.staff === true;
     try {
       const socketToken = socket.handshake.auth?.token;
       const cookieToken = !socketToken && readCookie(socket.handshake.headers.cookie, 'token');
@@ -32,6 +33,9 @@ function initSocket(httpServer) {
       else if (cookieToken) socket.data.user = await userFromToken(cookieToken);
     } catch {
       /* treat as anonymous */
+    }
+    if (isStaffSocket && !socket.data.user?.restaurant) {
+      return next(new Error('Staff authentication required'));
     }
     next();
   });
