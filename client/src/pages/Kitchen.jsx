@@ -14,10 +14,11 @@ const COLUMNS = [
   { status: 'ready', title: 'Ready to serve', accent: 'bg-green-600' },
 ];
 const ACTIVE = COLUMNS.map((c) => c.status);
+const POLL_MS = 30000;
 
 // Full-screen kitchen display, meant for a tablet or TV on the kitchen wall.
 export default function Kitchen() {
-  const { user, restaurant } = useAuth();
+  const { user, restaurant, refresh } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
@@ -27,29 +28,48 @@ export default function Kitchen() {
   const [sound, setSound] = useState(() => readJSON('tabletap:kitchenSound', false));
   const soundRef = useRef(sound);
   soundRef.current = sound;
+  const orderVersion = useRef(0);
 
   const loadActive = useCallback(async () => {
+    const version = ++orderVersion.current;
     try {
       const { data } = await api.get('/orders/active');
-      setOrders(data.orders);
+      // An older poll must not undo a more recent push or kitchen action.
+      if (version === orderVersion.current) setOrders(data.orders);
     } catch (err) {
-      toast.error(errorMessage(err));
+      if (err.response?.status === 401) refresh();
+      else toast.error(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
-    const socket = connectSocket({ staff: true });
+    const socket = connectSocket({ staff: true, onUnauthorized: refresh });
+    let retry;
+    let delay = 1000;
+    const offline = () => {
+      setConnected(false);
+      // Socket.IO retries transport failures itself, but not a refused handshake.
+      if (socket.active) return;
+      clearTimeout(retry);
+      retry = setTimeout(() => socket.connect(), delay);
+      delay = Math.min(delay * 2, POLL_MS);
+    };
 
     // Refetch on every (re)connect so nothing is missed while offline.
     socket.on('connect', () => {
+      clearTimeout(retry);
+      delay = 1000;
       setConnected(true);
       loadActive();
     });
-    socket.on('disconnect', () => setConnected(false));
+    socket.on('disconnect', offline);
+    socket.on('connect_error', offline);
+    socket.once('connect_error', loadActive);
 
     socket.on('order:new', (order) => {
+      orderVersion.current++;
       setOrders((prev) => (prev.some((o) => o._id === order._id) ? prev : [...prev, order]));
       setFreshIds((prev) => new Set(prev).add(order._id));
       setTimeout(() => setFreshIds((prev) => {
@@ -63,6 +83,7 @@ export default function Kitchen() {
 
     // Another screen (or the owner) moved an order.
     socket.on('order:updated', (order) => {
+      orderVersion.current++;
       setOrders((prev) =>
         ACTIVE.includes(order.status)
           ? prev.map((o) => (o._id === order._id ? order : o))
@@ -70,8 +91,14 @@ export default function Kitchen() {
       );
     });
 
-    return () => socket.disconnect();
-  }, [loadActive]);
+    const poll = setInterval(loadActive, POLL_MS);
+    return () => {
+      clearTimeout(retry);
+      clearInterval(poll);
+      socket.off();
+      socket.disconnect();
+    };
+  }, [loadActive, refresh]);
 
   // Keep the "x minutes ago" timers fresh.
   useEffect(() => {
@@ -83,6 +110,7 @@ export default function Kitchen() {
     setBusyId(order._id);
     try {
       const { data } = await api.patch(`/orders/${order._id}/status`, { status });
+      orderVersion.current++;
       setOrders((prev) =>
         ACTIVE.includes(status) ? prev.map((o) => (o._id === order._id ? data.order : o)) : prev.filter((o) => o._id !== order._id)
       );
