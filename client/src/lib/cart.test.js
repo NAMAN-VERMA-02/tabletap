@@ -42,13 +42,15 @@ test('cart totals round tax and total to two decimal places', () => {
   });
 });
 
-test('cart totals preserve the existing half-cent rounding', () => {
-  assert.deepEqual(calculateCartTotals([{ price: 42.7, qty: 1 }], 5), {
-    count: 1,
-    subtotal: 42.7,
-    tax: 2.14,
-    total: 44.84,
-  });
+test('cart totals preserve the existing half-cent rounding across edge cases', () => {
+  for (const [lines, taxPercent, expected] of [
+    [[{ price: 42.7, qty: 1 }], 5, { count: 1, subtotal: 42.7, tax: 2.14, total: 44.84 }],
+    [[{ price: 12.3, qty: 1 }], 5, { count: 1, subtotal: 12.3, tax: 0.62, total: 12.92 }],
+    [[{ price: 12.34, qty: 1 }], 7.25, { count: 1, subtotal: 12.34, tax: 0.89, total: 13.23 }],
+    [[{ price: 0.1, qty: 1 }, { price: 0.2, qty: 1 }], 5, { count: 2, subtotal: 0.3, tax: 0.02, total: 0.32 }],
+  ]) {
+    assert.deepEqual(calculateCartTotals(lines, taxPercent), expected);
+  }
 });
 
 test('empty carts and carts without tax have correct totals', () => {

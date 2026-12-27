@@ -12,9 +12,16 @@ export function syncCartWithMenu(lines, items) {
   });
 }
 
+// Round to 2 decimals without floating-point or half-cent drift (e.g. 2.135 -> 2.14).
+export function round2(n) {
+  if (!Number.isFinite(n) || n === 0) return 0;
+  const rounded = Math.round(Number((Math.abs(n) * 100).toPrecision(12))) / 100;
+  return rounded === 0 ? 0 : Math.sign(n) * rounded;
+}
+
 export function calculateCartTotals(lines, taxPercent = 0) {
   const count = lines.reduce((s, l) => s + l.qty, 0);
-  const subtotal = Math.round(lines.reduce((s, l) => s + l.price * l.qty, 0) * 100) / 100;
-  const tax = Math.round(subtotal * taxPercent) / 100;
-  return { count, subtotal, tax, total: Math.round((subtotal + tax) * 100) / 100 };
+  const subtotal = round2(lines.reduce((s, l) => s + l.price * l.qty, 0));
+  const tax = round2((subtotal * taxPercent) / 100);
+  return { count, subtotal, tax, total: round2(subtotal + tax) };
 }
